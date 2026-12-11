@@ -1,0 +1,40 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jwt-autopsy"
+version = "0.1.0"
+description = "Offline JWT/JWS/JWE analyzer: batch header and claims review with redacted, explained findings"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "kayal-cyber" }]
+keywords = ["security", "pentest", "cli"]
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/kayal-cyber/jwt-autopsy-jwt-analyzer"
+Repository = "https://github.com/kayal-cyber/jwt-autopsy-jwt-analyzer"
+
+[project.scripts]
+jwt-autopsy = "jwt_autopsy.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jwt_autopsy"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
