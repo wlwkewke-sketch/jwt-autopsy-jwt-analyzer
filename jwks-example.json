@@ -1,0 +1,22 @@
+{
+  "keys": [
+    {
+      "kty": "RSA",
+      "kid": "rsa-2024-01",
+      "use": "sig",
+      "alg": "RS256",
+      "n": "gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMDk",
+      "e": "AQAB",
+      "d": "DbTaX370ErE"
+    },
+    {
+      "kty": "EC",
+      "kid": "ec-1",
+      "use": "sig",
+      "alg": "ES256",
+      "crv": "P-256",
+      "x": "AQI",
+      "y": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM"
+    }
+  ]
+}
