@@ -161,6 +161,75 @@ def test_verdict_line_first_clean_and_dirty(capsys):
     assert "Next step:" in out
 
 
+def test_jwks_ec_alg_curve_mismatch_and_match(tmp_path, capsys):
+    mismatched = {
+        "kty": "EC", "kid": "ec-1", "use": "sig", "alg": "ES256",
+        "crv": "P-384", "x": b64url(b"x" * 48), "y": b64url(b"y" * 48),
+    }
+    path = _write_jwks(tmp_path, [mismatched])
+    assert main(["--json", "--jwks-file", str(path)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    findings = payload["jwks"][0]["keys"][0]["findings"]
+    assert [f["code"] for f in findings] == ["JWKS_ALG_KTY_MISMATCH"]
+    assert findings[0]["severity"] == "medium"
+
+    matched = {
+        **mismatched, "crv": "P-256",
+        "x": b64url(b"x" * 32), "y": b64url(b"y" * 32),
+    }
+    path = _write_jwks(tmp_path, [matched])
+    assert main(["--json", "--jwks-file", str(path)]) == 0
+    assert _codes(json.loads(capsys.readouterr().out)) == []
+
+
+def test_jwks_okp_eddsa_curve_mismatch_and_matches(tmp_path, capsys):
+    mismatched = {
+        "kty": "OKP", "kid": "ok-1", "use": "sig", "alg": "EdDSA",
+        "crv": "X25519", "x": b64url(b"x" * 32),
+    }
+    path = _write_jwks(tmp_path, [mismatched])
+    assert main(["--json", "--jwks-file", str(path)]) == 1
+    assert "JWKS_ALG_KTY_MISMATCH" in _codes(json.loads(capsys.readouterr().out))
+
+    for crv, size in (("Ed25519", 32), ("Ed448", 57)):
+        good = {**mismatched, "crv": crv, "x": b64url(b"x" * size)}
+        path = _write_jwks(tmp_path, [good])
+        assert main(["--json", "--jwks-file", str(path)]) == 0, crv
+        assert _codes(json.loads(capsys.readouterr().out)) == [], crv
+
+
+def test_jwks_empty_kid_is_missing_and_counts_as_duplicate(tmp_path, capsys):
+    path = _write_jwks(tmp_path, [_rsa_key(kid="")])
+    assert main(["--json", "--jwks-file", str(path)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    findings = payload["jwks"][0]["keys"][0]["findings"]
+    assert [(f["code"], f["severity"]) for f in findings] == [
+        ("JWKS_MISSING_KID", "low")
+    ]
+
+    path = _write_jwks(tmp_path, [_rsa_key(kid=""), _rsa_key(kid="")])
+    assert main(["--json", "--jwks-file", str(path)]) == 1
+    codes = _codes(json.loads(capsys.readouterr().out))
+    assert "JWKS_MISSING_KID" in codes
+    assert "JWKS_DUPLICATE_KID" in codes
+
+
+def test_jwks_rsa_even_modulus_flagged(tmp_path, capsys):
+    even = _rsa_key(n=_uint_b64((1 << 2047) + 12346, 256))
+    path = _write_jwks(tmp_path, [even])
+    assert main(["--json", "--jwks-file", str(path)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    findings = payload["jwks"][0]["keys"][0]["findings"]
+    assert [(f["code"], f["severity"]) for f in findings] == [
+        ("JWKS_RSA_N_EVEN", "medium")
+    ]
+    assert _codes(payload) == ["JWKS_RSA_N_EVEN"]
+
+    path = _write_jwks(tmp_path, [_rsa_key()])
+    assert main(["--json", "--jwks-file", str(path)]) == 0
+    assert _codes(json.loads(capsys.readouterr().out)) == []
+
+
 def test_demo_runs_without_input(capsys):
     code = main(["--now", str(NOW), "--demo"])
     out = capsys.readouterr().out

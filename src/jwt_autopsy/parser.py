@@ -67,6 +67,10 @@ class TokenRecord:
     signing_input: str = ""
     parts: list[str] = field(default_factory=list)
     detached_payload: bool = False
+    # True when a payload segment decoded to a JSON value. A decoded JSON
+    # null leaves claims as None, so this separates it from a detached
+    # payload, where claims is also None but nothing was decoded.
+    claims_decoded: bool = False
 
     @property
     def fingerprint(self) -> str:
@@ -241,12 +245,16 @@ def parse_token(token: str, source: str, index: int) -> TokenRecord:
     record.kind = "JWS" if len(parts) == 3 else "JWE"
     record.signing_input = ".".join(parts[:2])
 
+    header_errors_before = len(record.parse_errors)
     header, header_dupes = _decode_json_segment(parts[0], "header", record.parse_errors)
     record.header_dupes = header_dupes
-    if header is not None and not isinstance(header, dict):
-        record.parse_errors.append("header is not a JSON object")
-    elif isinstance(header, dict):
-        record.header = header
+    if len(record.parse_errors) == header_errors_before:
+        # Decoding succeeded. A JSON null also lands here with header None,
+        # and like every other non-object it is a malformed header.
+        if isinstance(header, dict):
+            record.header = header
+        else:
+            record.parse_errors.append("header is not a JSON object")
 
     if record.kind == "JWS":
         try:
@@ -265,17 +273,21 @@ def parse_token(token: str, source: str, index: int) -> TokenRecord:
             record.detached_payload = True
             record.claims = None
         elif unencoded:
+            claims_errors_before = len(record.parse_errors)
             claims, claims_dupes = _parse_json_text(
                 parts[1], "claims", record.parse_errors
             )
             record.claims_dupes = claims_dupes
             record.claims = claims
+            record.claims_decoded = len(record.parse_errors) == claims_errors_before
         else:
+            claims_errors_before = len(record.parse_errors)
             claims, claims_dupes = _decode_json_segment(
                 parts[1], "claims", record.parse_errors
             )
             record.claims_dupes = claims_dupes
             record.claims = claims
+            record.claims_decoded = len(record.parse_errors) == claims_errors_before
     else:
         # JWE: the other four segments are opaque bytes; they must still be
         # base64url. The encrypted-key segment may be empty (direct mode).

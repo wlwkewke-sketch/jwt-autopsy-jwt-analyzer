@@ -43,6 +43,17 @@ _ENC_ALGS = {
 
 _OKP_X_BYTES = {"Ed25519": 32, "X25519": 32, "Ed448": 57, "X448": 56}
 
+# RFC 7518 section 3.4 pins each ES* alg to one curve. RFC 8037 puts
+# Ed25519/Ed448 under EdDSA and X25519/X448 under their own names.
+_EC_ALG_CRV = {
+    "ES256": "P-256", "ES384": "P-384", "ES512": "P-521", "ES256K": "secp256k1",
+}
+_OKP_ALG_CRVS = {
+    "EdDSA": {"Ed25519", "Ed448"},
+    "Ed25519": {"Ed25519"}, "Ed448": {"Ed448"},
+    "X25519": {"X25519"}, "X448": {"X448"},
+}
+
 
 def _short(value: object, limit: int = 80) -> str:
     text = value if isinstance(value, str) else repr(value)
@@ -83,7 +94,7 @@ def audit_jwks(text: str, source: str) -> dict:
     entries: list[dict] = []
     kid_counts: Counter = Counter()
     for key in keys:
-        if isinstance(key, dict) and isinstance(key.get("kid"), str) and key["kid"]:
+        if isinstance(key, dict) and isinstance(key.get("kid"), str):
             kid_counts[key["kid"]] += 1
 
     for index, key in enumerate(keys, start=1):
@@ -149,7 +160,7 @@ def audit_jwks(text: str, source: str) -> dict:
                 "Set use to 'sig' for signing keys and 'enc' for "
                 "encryption keys, or omit it when one purpose is intended.",
             )
-        if kid is None and use in (None, "sig"):
+        if not kid and use in (None, "sig"):
             add(
                 "JWKS_MISSING_KID", "low", "Signing key has no kid",
                 f"{label.capitalize()} is a signing key with no 'kid'. "
@@ -238,6 +249,25 @@ def audit_jwks(text: str, source: str) -> dict:
 def _check_okp(key: dict, label: str, add) -> None:
     crv = key.get("crv")
     expected = _OKP_X_BYTES.get(crv) if isinstance(crv, str) else None
+    okp_alg = key.get("alg")
+    allowed_crvs = _OKP_ALG_CRVS.get(okp_alg) if isinstance(okp_alg, str) else None
+    if (
+        allowed_crvs is not None
+        and isinstance(crv, str)
+        and crv in _OKP_X_BYTES
+        and crv not in allowed_crvs
+    ):
+        add(
+            "JWKS_ALG_KTY_MISMATCH", "medium",
+            "JWKS alg does not match crv",
+            f"{label.capitalize()} pairs alg '{_short(okp_alg)}' with "
+            f"crv '{_short(crv)}', which that alg does not use (RFC 8037: "
+            "EdDSA is Ed25519 or Ed448; X25519 and X448 are their own "
+            "curves). The key contradicts itself, so verifiers that trust "
+            "alg over crv will use it the wrong way.",
+            "Pair each OKP key with an alg its crv actually supports, or "
+            "omit alg and let crv decide.",
+        )
     if not isinstance(crv, str) or not crv:
         add(
             "JWKS_OKP_CRV_MISSING", "medium", "OKP key has no curve",
@@ -296,6 +326,14 @@ def _check_rsa(key: dict, label: str, add) -> None:
             "Reissue with an RSA key of at least 2048 bits (3072 is a "
             "common step up) and retire the small key.",
         )
+    if modulus is not None and modulus % 2 == 0:
+        add(
+            "JWKS_RSA_N_EVEN", "medium", "RSA modulus is even",
+            f"{label.capitalize()} has an even modulus, which cannot be "
+            "the product of two odd primes, so it cannot be an RSA key.",
+            "Reissue the key with a proper odd RSA modulus and retire "
+            "this one.",
+        )
     exponent = _uint(key.get("e")) if "e" in key else None
     if "e" not in key:
         add(
@@ -330,6 +368,24 @@ def _check_rsa(key: dict, label: str, add) -> None:
 def _check_ec(key: dict, label: str, add) -> None:
     crv = key.get("crv")
     expected = _EC_COORD_BYTES.get(crv) if isinstance(crv, str) else None
+    ec_alg = key.get("alg")
+    required_crv = _EC_ALG_CRV.get(ec_alg) if isinstance(ec_alg, str) else None
+    if (
+        required_crv is not None
+        and isinstance(crv, str)
+        and crv in _EC_COORD_BYTES
+        and crv != required_crv
+    ):
+        add(
+            "JWKS_ALG_KTY_MISMATCH", "medium",
+            "JWKS alg does not match crv",
+            f"{label.capitalize()} pairs alg '{_short(ec_alg)}' with "
+            f"crv '{_short(crv)}'; RFC 7518 pins {ec_alg} to {required_crv}. "
+            "The key contradicts itself, so verifiers that trust alg over "
+            "crv will use it the wrong way.",
+            "Pair each EC key with the alg for its crv (ES256/P-256, "
+            "ES384/P-384, ES512/P-521, ES256K/secp256k1), or omit alg.",
+        )
     if not isinstance(crv, str) or not crv:
         add(
             "JWKS_EC_CRV_MISSING", "medium", "EC key has no curve",

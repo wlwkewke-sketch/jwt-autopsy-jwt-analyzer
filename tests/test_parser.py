@@ -63,6 +63,25 @@ def test_non_object_header_rejected():
     assert any("not a JSON object" in error for error in record.parse_errors)
 
 
+def test_null_header_is_malformed_not_missing_alg():
+    from jwt_autopsy.checks import analyze_token
+
+    record = parse_token(make_token(raw_header="null"), "test:1", 1)
+    assert record.kind == "malformed"
+    assert record.header is None
+    assert any("header is not a JSON object" in e for e in record.parse_errors)
+    assert [f.code for f in analyze_token(record, now=NOW)] == ["MALFORMED_TOKEN"]
+
+
+def test_null_payload_decodes_but_is_not_an_object():
+    record = parse_token(make_token(raw_claims="null"), "test:1", 1)
+    assert record.kind == "JWS"
+    assert record.parse_errors == []
+    assert record.claims is None
+    assert record.claims_decoded is True
+    assert record.detached_payload is False
+
+
 def test_duplicate_keys_detected_in_payload_and_header():
     dup_claims = '{"sub": "first", "sub": "second", "exp": 9999999999}'
     record = parse_token(make_token(raw_claims=dup_claims), "test:1", 1)

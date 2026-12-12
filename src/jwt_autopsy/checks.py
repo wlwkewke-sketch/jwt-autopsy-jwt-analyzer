@@ -60,8 +60,9 @@ _SENSITIVE_SEGMENT_MEDIUM = {"creditcard", "ssn"}
 # worth tampering with when testing whether signature verification is real.
 _PRIVILEGE_SEGMENTS = {
     "role", "roles", "admin", "scope", "scp", "groups", "permissions", "tenant",
+    "privilege", "privileges", "superuser",
 }
-_PRIVILEGE_FULL = {"isadmin"}
+_PRIVILEGE_FULL = {"isadmin", "superuser"}
 
 # Fixed signature sizes: HS digest length, ES raw R||S (two coordinates),
 # EdDSA signature length. RSA sizes depend on the modulus, handled separately.
@@ -357,10 +358,15 @@ def analyze_token(
     _check_header_param_types(header, add)
     if isinstance(record.claims, dict):
         _check_claims(record, claims, now, max_lifetime_seconds, add)
-    elif record.kind == "JWS" and record.claims is not None:
+    elif record.kind == "JWS" and (
+        record.claims is not None or getattr(record, "claims_decoded", False)
+    ):
+        payload_type = (
+            "null" if record.claims is None else type(record.claims).__name__
+        )
         add(
             "CLAIMS_NOT_OBJECT", "medium", "Claims payload is not a JSON object",
-            f"Payload decoded to {type(record.claims).__name__}, not an object. "
+            f"Payload decoded to {payload_type}, not an object. "
             "JWT claims sets must be JSON objects.",
             "Issue tokens with a JSON object payload and reject non-object "
             "payloads at verification time.",
@@ -845,10 +851,11 @@ def _check_claims(record, claims, now, max_lifetime_seconds, add) -> None:
             "Emit exp/iat/nbf as numeric dates and reject non-numeric "
             "time claims.",
         )
-    if exp is not None and exp < now:
+    if exp is not None and exp <= now:
         add(
             "EXPIRED_TOKEN", "info", "Token is expired",
-            "exp is in the past relative to the reference time. Fine for a "
+            "exp is at or before the reference time (RFC 7519 requires the "
+            "current time to be before exp). Fine for a "
             "captured sample, a finding only if the service still accepts it.",
             "Confirm the verifier rejects expired tokens, and do not reuse "
             "expired tokens in reports beyond the fingerprint.",

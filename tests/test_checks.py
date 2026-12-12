@@ -231,6 +231,21 @@ def test_claims_not_object():
     assert "CLAIMS_NOT_OBJECT" in codes_for(token)
 
 
+def test_null_claims_payload_is_claims_not_object():
+    finding = findings_for(make_token(raw_claims="null"))["CLAIMS_NOT_OBJECT"]
+    assert finding.severity == "medium"
+    assert "null" in finding.detail
+
+
+def test_exp_equal_to_now_is_expired():
+    # RFC 7519 section 4.1.4: the current time must be before exp.
+    at_boundary = clean_claims(iat=NOW - 3600, nbf=NOW - 3600, exp=NOW)
+    finding = findings_for(make_token(claims=at_boundary))["EXPIRED_TOKEN"]
+    assert finding.severity == "info"
+    just_after = clean_claims(iat=NOW - 3600, nbf=NOW - 3600, exp=NOW + 1)
+    assert "EXPIRED_TOKEN" not in codes_for(make_token(claims=just_after))
+
+
 def test_malformed_token_finding():
     assert "MALFORMED_TOKEN" in codes_for("not-a-jwt")
 
@@ -426,6 +441,19 @@ def test_privilege_claim_negatives_whole_segments_only():
         rollover="x", administrator="root", scoped="x", groupset="x", tenantless="x"
     )
     assert "PRIVILEGE_CLAIM" not in codes_for(make_token(claims=claims))
+
+
+@pytest.mark.parametrize(
+    "claim", ["superuser", "superUser", "privileges", "privilege"]
+)
+def test_privilege_claim_superuser_and_privileges_names(claim):
+    token = make_token(claims=clean_claims(**{claim: "x"}))
+    assert findings_for(token)["PRIVILEGE_CLAIM"].severity == "info"
+
+
+def test_privilege_claim_privileged_word_stays_clean():
+    token = make_token(claims=clean_claims(privileged="x"))
+    assert "PRIVILEGE_CLAIM" not in codes_for(token)
 
 
 def test_every_finding_has_remediation():
