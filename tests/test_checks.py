@@ -1,5 +1,7 @@
 """Rule tests: every finding code, positive and negative cases."""
 
+import time
+
 import pytest
 from jwtfactory import NOW, TEST_SECRET, b64url, clean_claims, clean_header, make_jwe, make_token
 
@@ -549,6 +551,37 @@ def test_sensitive_names_match_adjacent_segments():
         finding = findings_for(token)["SENSITIVE_CLAIM"]
         expected = "medium" if name == "myCreditCard" else "high"
         assert finding.severity == expected, name
+
+
+@pytest.mark.parametrize(
+    ("name", "severity"),
+    [
+        ("DB_PASSWORD", "high"),
+        ("CLIENT_SECRET", "high"),
+        ("X-API-SECRET", "high"),
+        ("userPASSWORD", "high"),
+        ("AWS_SECRET_ACCESS_KEY", "high"),
+        ("PRIVATE_KEY_PEM", "high"),
+        ("CUSTOMER_SSN", "medium"),
+    ],
+)
+def test_sensitive_names_in_capitals_are_found(name, severity):
+    # An all-capitals segment used to yield no token at all, so SCREAMING_SNAKE
+    # names (the usual spelling of copied environment variables) were missed.
+    finding = findings_for(make_token(claims=clean_claims(**{name: "x"})))["SENSITIVE_CLAIM"]
+    assert finding.severity == severity, name
+
+
+def test_capitals_do_not_create_false_positives():
+    for name in ("PASSPORT_NO", "TOKEN_VERSION", "SECRETARY"):
+        token = make_token(claims=clean_claims(**{name: "x"}))
+        assert "SENSITIVE_CLAIM" not in codes_for(token), name
+
+
+def test_long_capital_claim_name_is_checked_quickly():
+    start = time.perf_counter()
+    codes_for(make_token(claims=clean_claims(**{"A" * 50_000: "x"})))
+    assert time.perf_counter() - start < 2.0
 
 
 def test_jwe_segment_sizes_checked_against_enc():

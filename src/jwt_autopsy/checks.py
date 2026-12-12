@@ -46,7 +46,9 @@ _SQL_TAUTOLOGY_RE = re.compile(
 # A '..' only means traversal as a whole path segment; 'key..v2' is a
 # version-looking identifier, not a parent-directory reference.
 _KID_DOTDOT_RE = re.compile(r"(^|[/\\])\.\.(?=$|[/\\])")
-_CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+|[a-z]+|[0-9]+")
+# The trailing [A-Z]+ keeps an all-capitals segment (DB_PASSWORD, X-API-SECRET);
+# without it such segments produced no token and sensitive names were missed.
+_CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z][a-z]+|[a-z]+|[0-9]+|[A-Z]+")
 
 _SENSITIVE_FULL_HIGH = {
     "password", "passwd", "pwd", "secret", "secretkey",

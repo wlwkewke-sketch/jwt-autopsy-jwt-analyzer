@@ -78,7 +78,8 @@ def _uint(value: object) -> int | None:
 def parse_jwks(text: str, source: str) -> list:
     try:
         doc = json.loads(text)
-    except (json.JSONDecodeError, RecursionError) as exc:
+    # ValueError also covers an integer literal over sys.get_int_max_str_digits().
+    except (ValueError, RecursionError) as exc:
         raise ValueError(f"JWKS in {source} is not valid JSON: {exc}") from exc
     if not isinstance(doc, dict):
         raise ValueError(f"JWKS in {source} must be a JSON object with a 'keys' list")

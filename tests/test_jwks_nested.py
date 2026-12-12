@@ -107,6 +107,14 @@ def test_jwks_missing_kid_and_malformed_file(tmp_path, capsys):
     assert "error" in capsys.readouterr().err
 
 
+def test_jwks_overlong_integer_is_reported_as_invalid_json(tmp_path, capsys):
+    # json raises a bare ValueError for integers over sys.get_int_max_str_digits().
+    bad = tmp_path / "big.json"
+    bad.write_text('{"keys": [{"kty": "RSA", "e": ' + "1" * 5000 + "}]}", encoding="utf-8")
+    assert main(["--jwks-file", str(bad)]) == 2
+    assert "is not valid JSON" in capsys.readouterr().err
+
+
 def test_jwks_stdin_alone_and_stdin_conflict(monkeypatch, capsys):
     doc = json.dumps({"keys": [_rsa_key()]})
     monkeypatch.setattr("sys.stdin", io.StringIO(doc))
